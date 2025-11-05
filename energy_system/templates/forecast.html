@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+
+{% block title %}🔮 Прогнозы - EnergyForecast{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12 mb-4">
+        <div class="card">
+            <div class="card-header bg-warning text-dark">
+                <h5 class="card-title mb-0">🔮 Управление прогнозами</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-primary btn-lg" onclick="createForecast24()">
+                                📅 Прогноз на 24 часа
+                            </button>
+                            <button class="btn btn-info btn-lg" onclick="createForecast48()">
+                                📅 Прогноз на 48 часов
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card bg-light">
+                            <div class="card-body">
+                                <h6>📊 Статистика прогнозов</h6>
+                                <p>Всего прогнозов: <strong>{{ forecasts|length }}</strong></p>
+                                <p>Последний прогноз: 
+                                    <strong>
+                                        {% if forecasts and forecasts|length > 0 %}
+                                            {{ forecasts[0].forecast_timestamp.strftime('%Y-%m-%d %H:%M') }}
+                                        {% else %}
+                                            Нет данных
+                                        {% endif %}
+                                    </strong>
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Детали прогноза -->
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">📋 Детали прогноза</h5>
+            </div>
+            <div class="card-body">
+                {% if forecasts and forecasts|length > 0 %}
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>Время прогноза</th>
+                                <th>Предсказание (кВт)</th>
+                                <th>Доверительный интервал</th>
+                                <th>Погрешность</th>
+                                <th>Модель</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for forecast in forecasts %}
+                            <tr>
+                                <td>
+                                    <strong>{{ forecast.forecast_timestamp.strftime('%Y-%m-%d %H:%M') }}</strong>
+                                </td>
+                                <td>
+                                    <span class="fw-bold text-primary">
+                                        {{ "%.3f"|format(forecast.predicted_power) }} кВт
+                                    </span>
+                                </td>
+                                <td>
+                                    <small class="text-muted">
+                                        {{ "%.3f"|format(forecast.confidence_low) }} - 
+                                        {{ "%.3f"|format(forecast.confidence_high) }} кВт
+                                    </small>
+                                </td>
+                                <td>
+                                    {% set error_range = forecast.confidence_high - forecast.predicted_power %}
+                                    <span class="badge 
+                                        {% if error_range < 0.1 %}bg-success
+                                        {% elif error_range < 0.2 %}bg-warning
+                                        {% else %}bg-danger{% endif %}">
+                                        ±{{ "%.3f"|format(error_range) }} кВт
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-info">{{ forecast.model_version }}</span>
+                                </td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-primary" 
+                                            onclick="viewForecastDetails({{ forecast.id }})">
+                                        📊 Детали
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center py-5">
+                    <div class="empty-state">
+                        <h4 class="text-muted">📭 Нет данных прогнозов</h4>
+                        <p class="text-muted">Создайте первый прогноз используя кнопки выше</p>
+                        <button class="btn btn-primary btn-lg" onclick="createForecast24()">
+                            Создать прогноз на 24 часа
+                        </button>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- График прогнозов -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">📈 Визуализация прогнозов</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="forecastChart" height="400"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Инициализация графика прогнозов
+    function initForecastChart() {
+        const ctx = document.getElementById('forecastChart').getContext('2d');
+        
+        const forecastData = {{ chart_data.forecast|tojson }};
+        
+        if (forecastData.length === 0) {
+            document.getElementById('forecastChart').style.display = 'none';
+            return;
+        }
+
+        const labels = forecastData.map(f => f.timestamp);
+        const predictions = forecastData.map(f => f.power);
+        const confidenceLow = forecastData.map(f => f.confidence_low);
+        const confidenceHigh = forecastData.map(f => f.confidence_high);
+
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'Прогноз потребления (кВт)',
+                        data: predictions,
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.1)',
+                        tension: 0.4,
+                        fill: false
+                    },
+                    {
+                        label: 'Верхняя граница доверительного интервала',
+                        data: confidenceHigh,
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.1)',
+                        borderDash: [5, 5],
+                        tension: 0.4,
+                        fill: '+1'
+                    },
+                    {
+                        label: 'Нижняя граница доверительного интервала',
+                        data: confidenceLow,
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.1)',
+                        borderDash: [5, 5],
+                        tension: 0.4,
+                        fill: false
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Прогноз потребления электроэнергии'
+                    },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false
+                    }
+                },
+                scales: {
+                    x: {
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Время'
+                        }
+                    },
+                    y: {
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Мощность (кВт)'
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // Функции управления прогнозами
+    async function createForecast24() {
+        await createForecast(24);
+    }
+
+    async function createForecast48() {
+        await createForecast(48);
+    }
+
+    async function createForecast(hours) {
+        try {
+            const response = await fetch('/api/forecast', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ hours: hours })
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+                alert(`✅ Прогноз на ${hours} часов создан успешно!`);
+                location.reload();
+            } else {
+                alert('❌ Ошибка создания прогноза: ' + result.error);
+            }
+        } catch (error) {
+            alert('❌ Ошибка сети: ' + error.message);
+        }
+    }
+
+    function viewForecastDetails(forecastId) {
+        // В реальном приложении здесь будет переход на детальную страницу
+        alert(`Детали прогноза #${forecastId}\nЭта функция в разработке.`);
+    }
+
+    // Инициализация при загрузке страницы
+    document.addEventListener('DOMContentLoaded', function() {
+        initForecastChart();
+    });
+</script>
+{% endblock %}

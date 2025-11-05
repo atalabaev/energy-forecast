@@ -1,0 +1,458 @@
+{% extends "base.html" %}
+
+{% block title %}🤖 Управление моделью - EnergyForecast{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12 mb-4">
+        <div class="card">
+            <div class="card-header bg-dark text-white">
+                <h5 class="card-title mb-0">🤖 Управление ML моделью</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="card {% if latest_metrics %}bg-success text-white{% else %}bg-warning{% endif %}">
+                            <div class="card-body text-center">
+                                <h3>
+                                    {% if latest_metrics %}
+                                        {{ "%.4f"|format(latest_metrics.r2_score) }}
+                                    {% else %}
+                                        N/A
+                                    {% endif %}
+                                </h3>
+                                <p>Точность модели (R²)</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card bg-info text-white">
+                            <div class="card-body text-center">
+                                <h3>
+                                    {% if latest_metrics %}
+                                        {{ "%.4f"|format(latest_metrics.mae_score) }}
+                                    {% else %}
+                                        N/A
+                                    {% endif %}
+                                </h3>
+                                <p>Средняя ошибка (MAE)</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card bg-primary text-white">
+                            <div class="card-body text-center">
+                                <h3>{{ model_stats.feature_count }}</h3>
+                                <p>Используемых признаков</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Обучение модели -->
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">🎯 Обучение модели</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Размер тестовой выборки:</label>
+                    <div class="input-group">
+                        <input type="range" class="form-range" id="testSize" min="10" max="40" value="20">
+                        <span class="input-group-text" id="testSizeValue">20%</span>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Алгоритм:</label>
+                    <select class="form-select" id="modelAlgorithm">
+                        <option value="random_forest" selected>Random Forest</option>
+                        <option value="gradient_boosting">Gradient Boosting</option>
+                        <option value="linear">Linear Regression</option>
+                    </select>
+                </div>
+
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="crossValidation" checked>
+                    <label class="form-check-label" for="crossValidation">
+                        Использовать кросс-валидацию
+                    </label>
+                </div>
+
+                <div class="d-grid gap-2">
+                    <button class="btn btn-primary btn-lg" onclick="trainModel()">
+                        🤖 Обучить модель
+                    </button>
+                    <button class="btn btn-outline-secondary" onclick="hyperparameterTuning()">
+                        ⚙️ Настройка гиперпараметров
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Управление моделью -->
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">⚙️ Управление моделью</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Текущая модель:</label>
+                    <div class="alert alert-info">
+                        {% if latest_metrics %}
+                            <strong>Random Forest</strong><br>
+                            Обучена: {{ latest_metrics.training_date.strftime('%Y-%m-%d %H:%M') }}<br>
+                            Признаков: {{ model_stats.feature_count }}
+                        {% else %}
+                            <strong>Модель не обучена</strong>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="d-grid gap-2">
+                    <button class="btn btn-success" onclick="loadModel()" 
+                            {% if not model_stats.model_exists %}disabled{% endif %}>
+                        📂 Загрузить модель
+                    </button>
+                    <button class="btn btn-warning" onclick="saveModel()"
+                            {% if not latest_metrics %}disabled{% endif %}>
+                        💾 Сохранить модель
+                    </button>
+                    <button class="btn btn-outline-danger" onclick="deleteModel()"
+                            {% if not model_stats.model_exists %}disabled{% endif %}>
+                        🗑️ Удалить модель
+                    </button>
+                </div>
+
+                <div class="mt-3">
+                    <button class="btn btn-outline-info w-100" onclick="modelDiagnostics()">
+                        🔍 Диагностика модели
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Метрики и валидация -->
+    <div class="col-12 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">📊 Метрики и валидация</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-8">
+                        <canvas id="metricsChart" height="200"></canvas>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card bg-light">
+                            <div class="card-body">
+                                <h6>📈 История метрик</h6>
+                                {% if metrics_history and metrics_history|length > 0 %}
+                                    {% for metric in metrics_history[:5] %}
+                                    <div class="metric-item mb-2">
+                                        <small>{{ metric.training_date.strftime('%m/%d %H:%M') }}</small><br>
+                                        <strong>R²: {{ "%.4f"|format(metric.r2_score) }}</strong>
+                                        <span class="badge bg-secondary">MAE: {{ "%.4f"|format(metric.mae_score) }}</span>
+                                    </div>
+                                    {% endfor %}
+                                {% else %}
+                                    <p class="text-muted">Нет данных о метриках</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Важность признаков -->
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">🎯 Важность признаков</h5>
+            </div>
+            <div class="card-body">
+                {% if feature_importance and feature_importance|length > 0 %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Признак</th>
+                                <th>Важность</th>
+                                <th>Влияние</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for feature in feature_importance %}
+                            <tr>
+                                <td>{{ loop.index }}</td>
+                                <td>
+                                    <code>{{ feature.feature }}</code>
+                                </td>
+                                <td>
+                                    <div class="progress" style="height: 20px;">
+                                        <div class="progress-bar" 
+                                             style="width: {{ (feature.importance * 100)|round }}%">
+                                            {{ "%.4f"|format(feature.importance) }}
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    {% set importance_percent = (feature.importance * 100)|round %}
+                                    {% if importance_percent > 10 %}
+                                        <span class="badge bg-success">Высокое</span>
+                                    {% elif importance_percent > 5 %}
+                                        <span class="badge bg-warning">Среднее</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary">Низкое</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center py-4">
+                    <p class="text-muted">Нет данных о важности признаков</p>
+                    <p class="text-muted small">Обучите модель чтобы увидеть важность признаков</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Обновление значения размера тестовой выборки
+    document.getElementById('testSize').addEventListener('input', function() {
+        document.getElementById('testSizeValue').textContent = this.value + '%';
+    });
+
+    // Обучение модели
+    async function trainModel() {
+        const testSize = parseInt(document.getElementById('testSize').value) / 100;
+        const algorithm = document.getElementById('modelAlgorithm').value;
+        const crossValidation = document.getElementById('crossValidation').checked;
+
+        try {
+            const response = await fetch('/api/train', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    test_size: testSize,
+                    algorithm: algorithm,
+                    cross_validation: crossValidation
+                })
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+                alert(`✅ Модель обучена успешно!\nR²: ${result.metrics.r2_score.toFixed(4)}\nMAE: ${result.metrics.mae_score.toFixed(4)}`);
+                location.reload();
+            } else {
+                alert('❌ Ошибка обучения модели: ' + result.error);
+            }
+        } catch (error) {
+            alert('❌ Ошибка сети: ' + error.message);
+        }
+    }
+
+    // Настройка гиперпараметров
+    async function hyperparameterTuning() {
+        try {
+            const response = await fetch('/api/hyperparameter-tuning', {
+                method: 'POST'
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+                alert('✅ Настройка гиперпараметров завершена!\nНовые метрики загружены.');
+                location.reload();
+            } else {
+                alert('❌ Ошибка настройки: ' + result.error);
+            }
+        } catch (error) {
+            alert('❌ Ошибка сети: ' + error.message);
+        }
+    }
+
+    // Загрузка модели
+    async function loadModel() {
+        try {
+            const response = await fetch('/api/load-model', {
+                method: 'POST'
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+                alert('✅ Модель загружена из файла');
+                location.reload();
+            } else {
+                alert('❌ Ошибка загрузки модели: ' + result.error);
+            }
+        } catch (error) {
+            alert('❌ Ошибка сети: ' + error.message);
+        }
+    }
+
+    // Сохранение модели
+    async function saveModel() {
+        try {
+            const response = await fetch('/api/save-model', {
+                method: 'POST'
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+                alert('✅ Модель сохранена в файл');
+            } else {
+                alert('❌ Ошибка сохранения модели: ' + result.error);
+            }
+        } catch (error) {
+            alert('❌ Ошибка сети: ' + error.message);
+        }
+    }
+
+    // Удаление модели
+    async function deleteModel() {
+        if (!confirm('⚠️ Вы уверены, что хотите удалить модель?')) {
+            return;
+        }
+
+        try {
+            const response = await fetch('/api/delete-model', {
+                method: 'DELETE'
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+                alert('✅ Модель удалена');
+                location.reload();
+            } else {
+                alert('❌ Ошибка удаления модели: ' + result.error);
+            }
+        } catch (error) {
+            alert('❌ Ошибка сети: ' + error.message);
+        }
+    }
+
+    // Диагностика модели
+    async function modelDiagnostics() {
+        try {
+            const response = await fetch('/api/model-diagnostics');
+            const result = await response.json();
+            
+            if (result.success) {
+                let message = `📊 Диагностика модели:\n\n`;
+                message += `• Статус: ${result.diagnostics.status}\n`;
+                message += `• Обучена: ${result.diagnostics.is_trained ? 'Да' : 'Нет'}\n`;
+                message += `• Признаков: ${result.diagnostics.feature_count}\n`;
+                message += `• Размер модели: ${result.diagnostics.model_size}\n`;
+                message += `• Последнее обучение: ${result.diagnostics.last_training}`;
+                
+                alert(message);
+            } else {
+                alert('❌ Ошибка диагностики: ' + result.error);
+            }
+        } catch (error) {
+            alert('❌ Ошибка сети: ' + error.message);
+        }
+    }
+
+    // Инициализация графика метрик
+    function initMetricsChart() {
+        const ctx = document.getElementById('metricsChart').getContext('2d');
+        
+        {% if metrics_history and metrics_history|length > 0 %}
+        const labels = {{ metrics_history|map(attribute='training_date')|map('date','%m/%d %H:%M')|list|tojson }};
+        const r2Scores = {{ metrics_history|map(attribute='r2_score')|list|tojson }};
+        const maeScores = {{ metrics_history|map(attribute='mae_score')|list|tojson }};
+        
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'R² Score',
+                        data: r2Scores,
+                        borderColor: 'rgb(54, 162, 235)',
+                        backgroundColor: 'rgba(54, 162, 235, 0.1)',
+                        yAxisID: 'y',
+                        tension: 0.4
+                    },
+                    {
+                        label: 'MAE Score',
+                        data: maeScores,
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.1)',
+                        yAxisID: 'y1',
+                        tension: 0.4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                interaction: {
+                    mode: 'index',
+                    intersect: false,
+                },
+                scales: {
+                    y: {
+                        type: 'linear',
+                        display: true,
+                        position: 'left',
+                        title: {
+                            display: true,
+                            text: 'R² Score'
+                        }
+                    },
+                    y1: {
+                        type: 'linear',
+                        display: true,
+                        position: 'right',
+                        title: {
+                            display: true,
+                            text: 'MAE Score'
+                        },
+                        grid: {
+                            drawOnChartArea: false,
+                        },
+                    }
+                }
+            }
+        });
+        {% endif %}
+    }
+
+    // Инициализация при загрузке страницы
+    document.addEventListener('DOMContentLoaded', function() {
+        initMetricsChart();
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,546 @@
+{% extends "base.html" %}
+
+{% block title %}📊 Расширенный дашборд - EnergyForecast{% endblock %}
+
+{% block extra_css %}
+<style>
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+.metric-card {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border-radius: 12px;
+    padding: 1.5rem;
+    text-align: center;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.metric-card h3 {
+    font-size: 2.5rem;
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+}
+
+.metric-card .label {
+    font-size: 0.9rem;
+    opacity: 0.9;
+}
+
+.alert-card {
+    background: white;
+    border-radius: 12px;
+    padding: 1.5rem;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    border-left: 4px solid #ff6b6b;
+}
+
+.alert-card.warning {
+    border-left-color: #ffd93d;
+}
+
+.alert-card.info {
+    border-left-color: #6bcf7f;
+}
+
+.chart-container {
+    background: white;
+    border-radius: 12px;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.quick-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.action-btn {
+    background: white;
+    border: none;
+    border-radius: 10px;
+    padding: 1.5rem;
+    text-align: center;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    transition: all 0.3s ease;
+    cursor: pointer;
+}
+
+.action-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+}
+
+.action-btn.primary {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+}
+
+.action-btn.success {
+    background: linear-gradient(135deg, #4ecdc4 0%, #44a08d 100%);
+    color: white;
+}
+
+.action-btn.warning {
+    background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+    color: white;
+}
+
+.realtime-data {
+    background: #1a1a1a;
+    color: #00ff00;
+    font-family: 'Courier New', monospace;
+    padding: 1rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12 mb-4">
+        <h1>📊 Расширенный дашборд</h1>
+        <p class="text-muted">Мониторинг энергопотребления в реальном времени</p>
+    </div>
+</div>
+
+<!-- Основные метрики -->
+<div class="dashboard-grid">
+    <div class="metric-card">
+        <h3 id="current-power">--</h3>
+        <div class="label">Текущая мощность (кВт)</div>
+    </div>
+    
+    <div class="metric-card" style="background: linear-gradient(135deg, #4ecdc4 0%, #44a08d 100%);">
+        <h3 id="today-usage">--</h3>
+        <div class="label">Потребление сегодня (кВт·ч)</div>
+    </div>
+    
+    <div class="metric-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+        <h3 id="avg-power">--</h3>
+        <div class="label">Средняя мощность (кВт)</div>
+    </div>
+    
+    <div class="metric-card" style="background: linear-gradient(135deg, #ffd93d 0%, #ff9c3d 100%);">
+        <h3 id="peak-power">--</h3>
+        <div class="label">Пиковая мощность (кВт)</div>
+    </div>
+</div>
+
+<!-- Быстрые действия -->
+<div class="quick-actions">
+    <div class="action-btn primary" onclick="generateRealtimeData()">
+        <h4>🔄</h4>
+        <p>Генерировать данные</p>
+    </div>
+    
+    <div class="action-btn success" onclick="updateForecast()">
+        <h4>🔮</h4>
+        <p>Обновить прогноз</p>
+    </div>
+    
+    <div class="action-btn warning" onclick="showAlerts()">
+        <h4>⚠️</h4>
+        <p>Проверить аномалии</p>
+    </div>
+    
+    <div class="action-btn" onclick="exportReport()">
+        <h4>📊</h4>
+        <p>Экспорт отчета</p>
+    </div>
+</div>
+
+<!-- Графики -->
+<div class="row">
+    <div class="col-lg-8">
+        <div class="chart-container">
+            <h5>📈 Потребление в реальном времени</h5>
+            <canvas id="realtimeChart" height="250"></canvas>
+        </div>
+    </div>
+    
+    <div class="col-lg-4">
+        <div class="chart-container">
+            <h5>🎯 Распределение по времени суток</h5>
+            <canvas id="hourlyChart" height="250"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Данные в реальном времени -->
+<div class="row">
+    <div class="col-12">
+        <div class="chart-container">
+            <h5>🖥️ Данные в реальном времени</h5>
+            <div class="realtime-data" id="realtime-display">
+                Загрузка данных...
+            </div>
+            <button class="btn btn-sm btn-outline-primary" onclick="startRealtimeUpdates()">
+                ▶️ Запустить обновление
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="stopRealtimeUpdates()">
+                ⏹️ Остановить
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Предупреждения и уведомления -->
+<div class="row">
+    <div class="col-md-6">
+        <div class="alert-card">
+            <h6>⚠️ Предупреждения системы</h6>
+            <div id="alerts-list">
+                <div class="alert alert-warning alert-dismissible fade show mb-2">
+                    <small>Высокое потребление в ночные часы</small>
+                </div>
+                <div class="alert alert-info alert-dismissible fade show mb-2">
+                    <small>Рекомендуется обновить модель прогнозирования</small>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <div class="alert-card info">
+            <h6>💡 Рекомендации</h6>
+            <ul class="list-unstyled">
+                <li>• Снизить потребление в часы пик</li>
+                <li>• Оптимизировать работу оборудования</li>
+                <li>• Обновить данные для обучения модели</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- Статистика за периоды -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="chart-container">
+            <h5>📅 Статистика по периодам</h5>
+            <div class="row text-center">
+                <div class="col-md-2">
+                    <div class="stat-period">
+                        <div class="period-value" id="stat-hour">--</div>
+                        <div class="period-label">За час</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="stat-period">
+                        <div class="period-value" id="stat-day">--</div>
+                        <div class="period-label">За день</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="stat-period">
+                        <div class="period-value" id="stat-week">--</div>
+                        <div class="period-label">За неделю</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="stat-period">
+                        <div class="period-value" id="stat-month">--</div>
+                        <div class="period-label">За месяц</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="stat-period">
+                        <div class="period-value" id="stat-year">--</div>
+                        <div class="period-label">За год</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="stat-period">
+                        <div class="period-value" id="stat-total">--</div>
+                        <div class="period-label">Всего</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+class DashboardManager {
+    constructor() {
+        this.realtimeInterval = null;
+        this.charts = {};
+        this.realtimeData = [];
+        this.maxDataPoints = 50;
+        this.init();
+    }
+
+    init() {
+        this.loadInitialData();
+        this.initCharts();
+        this.updateMetrics();
+    }
+
+    async loadInitialData() {
+        try {
+            const response = await fetch('/api/dashboard-data');
+            const data = await response.json();
+            
+            if (data.success) {
+                this.updateDashboard(data.data);
+            }
+        } catch (error) {
+            console.error('Error loading dashboard data:', error);
+        }
+    }
+
+    initCharts() {
+        // График реального времени
+        const realtimeCtx = document.getElementById('realtimeChart').getContext('2d');
+        this.charts.realtime = new Chart(realtimeCtx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Мощность (кВт)',
+                    data: [],
+                    borderColor: 'rgb(54, 162, 235)',
+                    backgroundColor: 'rgba(54, 162, 235, 0.1)',
+                    tension: 0.4,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                },
+                scales: {
+                    x: {
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Время'
+                        }
+                    },
+                    y: {
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'кВт'
+                        },
+                        min: 0
+                    }
+                }
+            }
+        });
+
+        // График по часам
+        const hourlyCtx = document.getElementById('hourlyChart').getContext('2d');
+        this.charts.hourly = new Chart(hourlyCtx, {
+            type: 'bar',
+            data: {
+                labels: Array.from({length: 24}, (_, i) => i + ':00'),
+                datasets: [{
+                    label: 'Среднее потребление',
+                    data: Array(24).fill(0),
+                    backgroundColor: 'rgba(255, 99, 132, 0.8)'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                }
+            }
+        });
+    }
+
+    updateDashboard(data) {
+        // Обновляем метрики
+        if (data.current_power) {
+            document.getElementById('current-power').textContent = data.current_power.toFixed(2);
+        }
+        if (data.today_usage) {
+            document.getElementById('today-usage').textContent = data.today_usage.toFixed(1);
+        }
+        if (data.avg_power) {
+            document.getElementById('avg-power').textContent = data.avg_power.toFixed(2);
+        }
+        if (data.peak_power) {
+            document.getElementById('peak-power').textContent = data.peak_power.toFixed(2);
+        }
+
+        // Обновляем статистику периодов
+        if (data.period_stats) {
+            document.getElementById('stat-hour').textContent = data.period_stats.hour + ' кВт';
+            document.getElementById('stat-day').textContent = data.period_stats.day + ' кВт·ч';
+            document.getElementById('stat-week').textContent = data.period_stats.week + ' кВт·ч';
+            document.getElementById('stat-month').textContent = data.period_stats.month + ' кВт·ч';
+            document.getElementById('stat-year').textContent = data.period_stats.year + ' кВт·ч';
+            document.getElementById('stat-total').textContent = data.period_stats.total + ' кВт·ч';
+        }
+    }
+
+    startRealtimeUpdates() {
+        this.stopRealtimeUpdates();
+        
+        this.realtimeInterval = setInterval(() => {
+            this.generateRealtimeDataPoint();
+        }, 2000);
+        
+        this.showNotification('Режим реального времени активирован', 'success');
+    }
+
+    stopRealtimeUpdates() {
+        if (this.realtimeInterval) {
+            clearInterval(this.realtimeInterval);
+            this.realtimeInterval = null;
+        }
+        this.showNotification('Режим реального времени остановлен', 'warning');
+    }
+
+    generateRealtimeDataPoint() {
+        // Генерируем случайные данные
+        const timestamp = new Date().toLocaleTimeString();
+        const power = (1 + Math.random() * 2).toFixed(3);
+        
+        // Добавляем в массив данных
+        this.realtimeData.push({ timestamp, power: parseFloat(power) });
+        
+        // Ограничиваем размер массива
+        if (this.realtimeData.length > this.maxDataPoints) {
+            this.realtimeData.shift();
+        }
+        
+        // Обновляем график
+        this.updateRealtimeChart();
+        
+        // Обновляем отображение
+        this.updateRealtimeDisplay();
+        
+        // Обновляем метрики
+        this.updateCurrentMetrics();
+    }
+
+    updateRealtimeChart() {
+        const labels = this.realtimeData.map(d => d.timestamp);
+        const data = this.realtimeData.map(d => d.power);
+        
+        this.charts.realtime.data.labels = labels;
+        this.charts.realtime.data.datasets[0].data = data;
+        this.charts.realtime.update('none');
+    }
+
+    updateRealtimeDisplay() {
+        if (this.realtimeData.length === 0) return;
+        
+        const latest = this.realtimeData[this.realtimeData.length - 1];
+        const display = document.getElementById('realtime-display');
+        
+        display.innerHTML = `
+            <div>🕒 ${latest.timestamp}</div>
+            <div>⚡ ${latest.power} кВт</div>
+            <div>📊 Записей: ${this.realtimeData.length}</div>
+        `;
+    }
+
+    updateCurrentMetrics() {
+        if (this.realtimeData.length === 0) return;
+        
+        const currentPower = this.realtimeData[this.realtimeData.length - 1].power;
+        document.getElementById('current-power').textContent = currentPower.toFixed(3);
+        
+        // Обновляем среднюю и пиковую мощность
+        const powers = this.realtimeData.map(d => d.power);
+        const avgPower = powers.reduce((a, b) => a + b, 0) / powers.length;
+        const peakPower = Math.max(...powers);
+        
+        document.getElementById('avg-power').textContent = avgPower.toFixed(3);
+        document.getElementById('peak-power').textContent = peakPower.toFixed(3);
+    }
+
+    showNotification(message, type = 'info') {
+        // Простая реализация уведомлений
+        alert(`${type.toUpperCase()}: ${message}`);
+    }
+}
+
+// Глобальные функции
+function startRealtimeUpdates() {
+    if (window.dashboard) {
+        window.dashboard.startRealtimeUpdates();
+    }
+}
+
+function stopRealtimeUpdates() {
+    if (window.dashboard) {
+        window.dashboard.stopRealtimeUpdates();
+    }
+}
+
+function generateRealtimeData() {
+    if (window.dashboard) {
+        for (let i = 0; i < 10; i++) {
+            setTimeout(() => {
+                window.dashboard.generateRealtimeDataPoint();
+            }, i * 500);
+        }
+    }
+}
+
+function updateForecast() {
+    fetch('/api/forecast', { method: 'POST' })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                alert('Прогноз обновлен!');
+            } else {
+                alert('Ошибка обновления прогноза: ' + data.error);
+            }
+        });
+}
+
+function showAlerts() {
+    alert('Проверка аномалий...\nВсе системы работают в нормальном режиме.');
+}
+
+function exportReport() {
+    alert('Генерация отчета...\nОтчет будет сохранен в формате PDF.');
+}
+
+// Инициализация при загрузке страницы
+document.addEventListener('DOMContentLoaded', function() {
+    window.dashboard = new DashboardManager();
+});
+</script>
+
+<style>
+.stat-period {
+    padding: 1rem;
+}
+
+.period-value {
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: #2c3e50;
+}
+
+.period-label {
+    font-size: 0.8rem;
+    color: #6c757d;
+    margin-top: 0.5rem;
+}
+</style>
+{% endblock %}

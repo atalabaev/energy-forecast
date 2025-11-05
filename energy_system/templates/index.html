@@ -1,0 +1,278 @@
+{% extends "base.html" %}
+
+{% block title %}📊 Дашборд - EnergyForecast{% endblock %}
+
+{% block content %}
+<div class="row">
+    <!-- Статистика системы -->
+    <div class="col-12 mb-4">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h5 class="card-title mb-0">📊 Общая статистика системы</h5>
+            </div>
+            <div class="card-body">
+                <div class="row text-center">
+                    <div class="col-md-3">
+                        <div class="stat-card">
+                            <h3 class="text-primary">{{ stats.history_count }}</h3>
+                            <p class="text-muted">Исторических записей</p>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="stat-card">
+                            <h3 class="text-success">{{ stats.forecast_count }}</h3>
+                            <p class="text-muted">Активных прогнозов</p>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="stat-card">
+                            <h3 class="text-info">{{ stats.models_count }}</h3>
+                            <p class="text-muted">Обученных моделей</p>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="stat-card">
+                            <h3 class="text-warning">
+                                {% if latest_metrics %}
+                                    {{ "%.4f"|format(latest_metrics.r2_score) }}
+                                {% else %}
+                                    N/A
+                                {% endif %}
+                            </h3>
+                            <p class="text-muted">Точность модели (R²)</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- График потребления -->
+    <div class="col-lg-8 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">📈 Потребление электроэнергии</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="consumptionChart" height="300"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Быстрые действия -->
+    <div class="col-lg-4 mb-4">
+        <div class="card">
+            <div class="card-header bg-success text-white">
+                <h5 class="card-title mb-0">🚀 Быстрые действия</h5>
+            </div>
+            <div class="card-body">
+                <div class="d-grid gap-2">
+                    <button class="btn btn-primary mb-2" onclick="trainModel()">
+                        🤖 Обучить модель
+                    </button>
+                    <button class="btn btn-info mb-2" onclick="generateData()">
+                        📊 Сгенерировать данные
+                    </button>
+                    <button class="btn btn-warning mb-2" onclick="createForecast()">
+                        🔮 Создать прогноз
+                    </button>
+                    <button class="btn btn-secondary" onclick="refreshData()">
+                        🔄 Обновить данные
+                    </button>
+                </div>
+
+                <!-- Статус системы -->
+                <div class="mt-4 p-3 bg-light rounded">
+                    <h6>📊 Статус системы</h6>
+                    <div class="system-status">
+                        <div class="status-item">
+                            <span class="status-indicator bg-success"></span>
+                            База данных: <strong>Активна</strong>
+                        </div>
+                        <div class="status-item">
+                            <span class="status-indicator 
+                                {% if latest_metrics %}bg-success{% else %}bg-warning{% endif %}"></span>
+                            ML модель: <strong>{% if latest_metrics %}Обучена{% else %}Требует обучения{% endif %}</strong>
+                        </div>
+                        <div class="status-item">
+                            <span class="status-indicator bg-success"></span>
+                            Веб-сервер: <strong>Активен</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Последние прогнозы -->
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">🔮 Последние прогнозы</h5>
+            </div>
+            <div class="card-body">
+                {% if forecasts and forecasts|length > 0 %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Время</th>
+                                <th>Прогноз (кВт)</th>
+                                <th>Доверительный интервал</th>
+                                <th>Модель</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for forecast in forecasts[:10] %}
+                            <tr>
+                                <td>{{ forecast.forecast_timestamp.strftime('%Y-%m-%d %H:%M') }}</td>
+                                <td>
+                                    <strong>{{ "%.3f"|format(forecast.predicted_power) }}</strong>
+                                </td>
+                                <td>
+                                    <small class="text-muted">
+                                        {{ "%.3f"|format(forecast.confidence_low) }} - 
+                                        {{ "%.3f"|format(forecast.confidence_high) }}
+                                    </small>
+                                </td>
+                                <td>
+                                    <span class="badge bg-info">{{ forecast.model_version }}</span>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center py-4">
+                    <p class="text-muted">Нет активных прогнозов</p>
+                    <button class="btn btn-primary" onclick="createForecast()">
+                        Создать первый прогноз
+                    </button>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Инициализация графика
+    function initChart() {
+        const ctx = document.getElementById('consumptionChart').getContext('2d');
+        
+        // Данные для графика (заглушка - в реальности данные с сервера)
+        const chartData = {
+            labels: {{ chart_data.history|map(attribute='timestamp')|list|tojson }},
+            datasets: [
+                {
+                    label: 'Историческое потребление (кВт)',
+                    data: {{ chart_data.history|map(attribute='power')|list|tojson }},
+                    borderColor: 'rgb(54, 162, 235)',
+                    backgroundColor: 'rgba(54, 162, 235, 0.1)',
+                    tension: 0.4,
+                    fill: true
+                }
+                {% if chart_data.forecast %}
+                ,
+                {
+                    label: 'Прогноз (кВт)',
+                    data: {{ chart_data.forecast|map(attribute='power')|list|tojson }},
+                    borderColor: 'rgb(255, 99, 132)',
+                    backgroundColor: 'rgba(255, 99, 132, 0.1)',
+                    borderDash: [5, 5],
+                    tension: 0.4,
+                    fill: true
+                }
+                {% endif %}
+            ]
+        };
+
+        new Chart(ctx, {
+            type: 'line',
+            data: chartData,
+            options: {
+                responsive: true,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Потребление электроэнергии'
+                    },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false
+                    }
+                },
+                scales: {
+                    x: {
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Время'
+                        }
+                    },
+                    y: {
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Мощность (кВт)'
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // Функции для быстрых действий
+    async function trainModel() {
+        const response = await fetch('/api/train', { method: 'POST' });
+        const result = await response.json();
+        
+        if (result.success) {
+            alert(`Модель обучена! R²: ${result.metrics.r2_score.toFixed(4)}`);
+            location.reload();
+        } else {
+            alert('Ошибка обучения модели: ' + result.error);
+        }
+    }
+
+    async function generateData() {
+        const response = await fetch('/api/generate-data', { method: 'POST' });
+        const result = await response.json();
+        
+        if (result.success) {
+            alert(`Данные сгенерированы! Записей: ${result.records_generated}`);
+            location.reload();
+        } else {
+            alert('Ошибка генерации данных: ' + result.error);
+        }
+    }
+
+    async function createForecast() {
+        const response = await fetch('/api/forecast', { method: 'POST' });
+        const result = await response.json();
+        
+        if (result.success) {
+            alert(`Прогноз создан! Записей: ${result.forecasts_count}`);
+            location.reload();
+        } else {
+            alert('Ошибка создания прогноза: ' + result.error);
+        }
+    }
+
+    function refreshData() {
+        location.reload();
+    }
+
+    // Инициализация при загрузке страницы
+    document.addEventListener('DOMContentLoaded', function() {
+        initChart();
+    });
+</script>
+{% endblock %}
